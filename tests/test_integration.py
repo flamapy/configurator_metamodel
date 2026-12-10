@@ -132,3 +132,31 @@ def test_previous_question_returns_to_earlier_step() -> None:
 
     assert operation.previous_question() is True
     assert model.current_question_index == first_index
+
+
+_OR_GROUP_UVL = """features
+    App
+        optional
+            Identities
+                or
+                    Orcid
+                    Github
+            Theme
+"""
+
+
+def test_rejecting_every_child_of_an_or_group_is_rolled_back(tmp_path: Any) -> None:
+    """Answering the "Identities" question selects Identities, which needs one of its or-group
+    children, so rejecting both must be refused (flamapy/configurator_metamodel#7)."""
+    path = tmp_path / "or_group.uvl"
+    path.write_text(_OR_GROUP_UVL)
+    model = FmToConfigurator(UVLReader(str(path)).transform(), solver="pysat").transform()
+    operation = Configure().execute(model)
+    operation.start()
+    assert operation.get_current_question().name == "Identities"
+
+    assert operation.answer_question({"Orcid": False, "Github": False}) is False
+    assert all(option.status.name == "UNDECIDED"
+               for question in model.questions for option in question.options)
+
+    assert operation.answer_question({"Orcid": True, "Github": False}) is True

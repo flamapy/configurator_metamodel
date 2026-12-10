@@ -178,6 +178,13 @@ class Configure(Operation):
         for name, value in answer.items():
             self._model.set_state(name, value)
 
+        # Answering a question selects its parent feature. Make that a decision before
+        # propagating, so that an answer which forces the parent out is rejected.
+        current_q_name = self.get_current_question().name
+        current_q__feature_type = self.get_current_question().feature.feature_type
+        if current_q_name in self._model.options_by_name and current_q__feature_type is FeatureType.BOOLEAN:
+            self._model.set_state(current_q_name, True)
+
         assert self._model.solver_backend is not None, "No solver backend — call execute() first."
         implied = self._model.solver_backend.propagate(self._get_decisions())
         if implied is None:
@@ -189,12 +196,6 @@ class Configure(Operation):
 
         for name, value in implied.items():
             self._model.set_state(name, value)
-
-        # Ensure the current question's parent feature is also marked selected
-        current_q_name = self.get_current_question().name
-        current_q__feature_type = self.get_current_question().feature.feature_type
-        if current_q_name in self._model.options_by_name and current_q__feature_type is FeatureType.BOOLEAN:
-            self._model.set_state(current_q_name, True)
 
         if self.is_last_question():
             self._model.current_question_index += 1
