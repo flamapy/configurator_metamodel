@@ -14,7 +14,11 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from flamapy.metamodels.fm_metamodel.models.feature_model import Feature, FeatureType
+from flamapy.metamodels.fm_metamodel.models.feature_model import (
+    Feature,
+    FeatureType,
+    Relation,
+)
 from flamapy.metamodels.configurator_metamodel.models.configurator_model import (
     ConfiguratorModel,
     Option,
@@ -64,6 +68,8 @@ def simple_model() -> ConfiguratorModel:
     f_root = Feature("Root", feature_type=FeatureType.BOOLEAN)
     f_child1 = Feature("Child1", parent=f_root, feature_type=FeatureType.BOOLEAN)
     f_typed = Feature("TypedFeat", parent=f_root, feature_type=FeatureType.INTEGER)
+    f_root.add_relation(Relation(f_root, [f_child1], 0, 1))
+    f_root.add_relation(Relation(f_root, [f_typed], 0, 1))
     question = Question(f_root)
     question.add_option(Option(f_child1))
     question.add_option(Option(f_typed))
@@ -80,6 +86,8 @@ def mock_configure(simple_model: ConfiguratorModel) -> Configure:
     """
     backend = MagicMock()
     backend.propagate.return_value = {}
+    backend.is_consistent.return_value = True
+    backend.bounds.return_value = (None, None)
     simple_model.solver_backend = backend
     simple_model.current_question_index = 0
 

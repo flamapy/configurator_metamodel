@@ -4,22 +4,22 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "flamapy-configurator"
-version = "2.5.1"
+version = "3.0.0.dev3"
 description = "flamapy-configurator is a plugin to flamapy module"
 readme = "README.md"
 license = "GPL-3.0-or-later"
 authors = [
     {name = "Flamapy", email = "flamapy@us.es"},
 ]
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 classifiers = [
     "Programming Language :: Python :: 3",
     "Operating System :: OS Independent",
 ]
 dependencies = [
-    "flamapy-fw~=2.5.0",
-    "flamapy-fm~=2.5.0",
-    "flamapy-sat~=2.5.0",
+    "flamapy-fw~=3.0.0.dev3",
+    "flamapy-fm~=3.0.0.dev3",
+    "flamapy-sat~=3.0.0.dev3",
 ]
 
 [project.optional-dependencies]
@@ -31,8 +31,11 @@ dev = [
     "coverage",
 ]
 z3 = [
-    "flamapy-z3~=2.5.0",
+    "flamapy-z3~=3.0.0.dev3",
 ]
+
+[project.entry-points."flamapy.plugins"]
+configurator = "flamapy.metamodels.configurator_metamodel"
 
 [project.urls]
 Homepage = "https://github.com/flamapy/configurator_metamodel"
@@ -43,7 +46,7 @@ namespaces = true
 
 [tool.ruff]
 line-length = 100
-target-version = "py39"
+target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "C", "PL", "RUF"]

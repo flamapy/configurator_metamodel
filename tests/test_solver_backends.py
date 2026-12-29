@@ -59,8 +59,10 @@ def test_object_without_propagate_is_not_a_backend() -> None:
 
 def test_duck_typed_object_satisfies_protocol() -> None:
     class DuckBackend:
-        def propagate(self, decisions):  # noqa: ANN001, ANN201
-            return {}
+        def is_consistent(self, decisions): ...
+        def propagate(self, decisions): ...
+        def solution(self, decisions): ...
+        def bounds(self, feature_name): ...
 
     assert isinstance(DuckBackend(), SolverBackend)
 
@@ -115,3 +117,46 @@ def test_z3_typed_value_within_range_is_satisfiable(z3_backend) -> None:  # type
 def test_z3_typed_value_out_of_range_returns_none(z3_backend) -> None:  # type: ignore[no-untyped-def]
     """A value of 10 violates SpicyLevel <= 5 and must be reported as UNSAT."""
     assert z3_backend.propagate({"SpicyLevel": 10}) is None
+
+
+# ---------------------------------------------------------------------------
+# The rest of the protocol
+# ---------------------------------------------------------------------------
+
+def test_pysat_finds_contradictions_that_unit_propagation_misses(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    path = tmp_path / "model.uvl"
+    path.write_text("features\n    R\n        optional\n            A\n            B\n"
+                    "            C\nconstraints\n    A => (B | C)\n    A => (B | !C)\n"
+                    "    A => (!B | C)\n    A => (!B | !C)\n")
+    backend = PySATBackend(FmToPysat(UVLReader(str(path)).transform()).transform())
+    assert backend.propagate({"A": True}) is None
+    assert backend.propagate({})["A"] is False
+
+
+@requires_z3
+def test_z3_bounds_of_a_number(z3_backend) -> None:  # type: ignore[no-untyped-def]
+    assert z3_backend.bounds("SpicyLevel") == (1, 5)
+
+
+@requires_z3
+def test_z3_bounds_that_are_too_hard_are_left_out(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """Without a limit, Z3 never ends with this product. The next checks have no limit."""
+    from flamapy.metamodels.configurator_metamodel.solver.z3_backend import Z3Backend
+    from flamapy.metamodels.z3_metamodel.transformations import FmToZ3
+
+    path = tmp_path / "product.uvl"
+    path.write_text("features\n    R\n        mandatory\n            Real A\n            Real B\n"
+                    "            Integer C\nconstraints\n    A * B == 10\n    A >= 1\n    A < 4\n"
+                    "    B >= 1\n    C * C <= 50\n    C >= 1\n")
+    backend = Z3Backend(FmToZ3(UVLReader(str(path)).transform()).transform())
+    assert backend.bounds("A") == (None, None)
+    assert backend.bounds("C") == (1, 7)
+    assert backend.is_consistent({"A": 2.0})
+
+
+@requires_z3
+def test_z3_solution_gives_values(z3_backend) -> None:  # type: ignore[no-untyped-def]
+    solution = z3_backend.solution({"SpicyLevel": True, "CheesyCrust": True})
+    assert 1 <= solution["SpicyLevel"] <= 5
+    assert solution["Big"] is True
+    assert z3_backend.solution({"SpicyLevel": 9}) is None

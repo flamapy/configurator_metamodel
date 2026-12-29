@@ -29,11 +29,13 @@ def optional(parent: Feature, child: Feature) -> None:
     parent.add_relation(Relation(parent, [child], 0, 1))
 
 
-def alternative(parent: Feature, children: list[Feature]) -> None:
+def alternative(parent: Feature, children: list[Feature]) -> Relation:
     """Attach *children* to *parent* as an alternative group [1, 1]."""
     parent.add_relation(Relation(parent, children, 1, 1))
+    return parent.get_relations()[-1]
 
 
-def or_group(parent: Feature, children: list[Feature]) -> None:
+def or_group(parent: Feature, children: list[Feature]) -> Relation:
     """Attach *children* to *parent* as an or group [1, n]."""
     parent.add_relation(Relation(parent, children, 1, len(children)))
+    return parent.get_relations()[-1]

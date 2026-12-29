@@ -68,7 +68,7 @@ def test_traversals_yield_same_question_set() -> None:
 def test_inorder_traversal_sequence() -> None:
     fm = UVLReader(PIZZAS_UVL).transform()
     transformer = FmToConfigurator(fm, solver="pysat")
-    names = [f.name for f in transformer._inorder_traversal(fm.root)]
+    names = [f.name for f in transformer._traverse(fm.root)]
     assert names == [
         "Salami", "Topping", "Ham", "Mozzarella", "Pizza",
         "Normal", "Size", "Big", "Neapolitan", "Dough", "Sicilian", "CheesyCrust",
@@ -78,7 +78,7 @@ def test_inorder_traversal_sequence() -> None:
 def test_preorder_traversal_sequence() -> None:
     fm = UVLReader(PIZZAS_UVL).transform()
     transformer = FmToConfiguratorPreOrder(fm, solver="pysat")
-    names = [f.name for f in transformer._preorder_traversal(fm.root)]
+    names = [f.name for f in transformer._traverse(fm.root)]
     assert names == [
         "Pizza", "Topping", "Salami", "Ham", "Mozzarella",
         "Size", "Normal", "Big", "Dough", "Neapolitan", "Sicilian", "CheesyCrust",

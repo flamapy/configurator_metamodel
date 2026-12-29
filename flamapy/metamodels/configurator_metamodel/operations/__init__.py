@@ -1,5 +1,6 @@
-from .configure import Configure
+from .configure import Configure, Feedback
 
 __all__ = [
-    'Configure'
+    'Configure',
+    'Feedback',
 ]
