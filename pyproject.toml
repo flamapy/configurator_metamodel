@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "flamapy-configurator"
-version = "3.0.0.dev3"
+version = "3.0.0.dev4"
 description = "flamapy-configurator is a plugin to flamapy module"
 readme = "README.md"
 license = "GPL-3.0-or-later"
