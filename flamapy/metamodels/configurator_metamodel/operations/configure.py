@@ -218,15 +218,21 @@ class Configure(Operation):
         status = self._parent_status(question)
         if status is not OptionStatus.UNDECIDED:
             return status is OptionStatus.SELECTED
-        source = self._question_that_selects(question.name)
+        option = self._option_that_selects(question.name)
+        if option.is_hidden:  # it follows from other answers, and never from this one
+            return False
+        source = self._question_of(option)
         return ((source.answer is None or source.is_preset) and self._goes_before(question, source)
                 and self._is_relevant(source))
 
-    def _question_that_selects(self, feature_name: str) -> SessionQuestion:
-        """The question to choose a feature. A mandatory one is chosen with its parent."""
+    def _option_that_selects(self, feature_name: str) -> SessionOption:
+        """The option to choose a feature. A mandatory one is chosen with its parent."""
         option = self._session.options_by_name[feature_name]
         while option.is_structural and not option.feature.get_parent().is_root():
             option = self._session.options_by_name[option.feature.get_parent().name]
+        return option
+
+    def _question_of(self, option: SessionOption) -> SessionQuestion:
         index = self._session.question_of(option.name)
         assert index is not None, "Every option is in a question."
         return self._session.questions[index]

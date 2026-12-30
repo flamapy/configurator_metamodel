@@ -405,6 +405,33 @@ def test_a_hidden_feature_follows_from_the_constraints(session: Any, solver: str
     assert operation.get_result()["Tour"] is False
 
 
+def test_a_question_of_a_hidden_feature_never_goes_before_what_decides_it(session: Any) -> None:
+    """Answering it would choose, without saying so, the options that it depends on."""
+    uvl = """features
+    Trip
+        mandatory
+            Kind
+                or
+                    Beach
+                    City
+        optional
+            Tour {hidden}
+                alternative
+                    Bus
+                    Walk
+constraints
+    Tour <=> City
+"""
+    operation = session(uvl, order=First("Tour"))
+    assert _question(operation) == "Kind"
+    assert operation.answer_question({"Beach": True})
+    assert not operation.next_question()
+    assert operation.go_to(operation.session.question_of("City"))
+    assert operation.answer_question({"City": True})
+    assert operation.next_question()
+    assert _question(operation) == "Tour"
+
+
 def test_hidden_features_are_not_decisions_after_loading(session: Any) -> None:
     first = session(TRIP)
     first.answer_question({"City": True})

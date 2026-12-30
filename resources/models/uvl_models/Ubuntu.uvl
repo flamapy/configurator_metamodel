@@ -1,0 +1,283 @@
+features
+	Ubuntu {option 'Installation of Ubuntu', desc 'Answer some questions to get an installation that fits you and your computer.', profiles {beginner {title 'I am new to Linux', desc 'Few questions, and safe answers for the rest.', first ['basics', 'Programs'], last ['Maintenance'], skip ['FileSystem', 'Partitions', 'Address', 'Protection', 'Updates', 'Development', 'ArtificialIntelligence'], values {Desktop true, Gnome true, Ext4 true, Automatic true, AutomaticAddress true, SecureBoot true, Firewall true, SecurityUpdates true}}, developer {title 'I am a developer', desc 'It starts with the languages and the tools.', first ['development', 'hardware'], last ['appearance', 'basics'], values {Desktop true, Development true, Containers true, Firewall true}}, gamer {title 'I want to play', desc 'It starts with the games and the graphics card.', first ['games', 'graphics', 'hardware'], last ['security', 'maintenance'], skip ['Development', 'ArtificialIntelligence', 'Server', 'Zfs'], values {Desktop true, Games true, Steam true}}, administrator {title 'I manage servers', desc 'It starts with the services, the disk and security.', first ['services', 'disk', 'security', 'network'], last ['Languages'], skip ['Games', 'Creation', 'Office', 'Laptop'], values {Server true, NoGraphics true, OnlyUbuntu true, Ssh true, KeyLogin true, SshPort 22, Firewall true, English true}}, privacy {title 'I care about my privacy', desc 'It starts with how to protect the computer.', first ['security', 'maintenance'], last ['appearance'], values {SecureBoot true, Encryption true, Passphrase true, RecoveryKey true, Firewall true, Backup true}}}}
+		mandatory
+			Languages {question 'Which languages do you want to use?', desc 'Up to three. You can add more later.', topics ['basics']}
+				[1..3]
+					English {default true}
+					Spanish 
+					French 
+					German 
+					Portuguese 
+					Chinese 
+					Japanese 
+		optional
+			InputMethod {question 'How do you want to write Chinese or Japanese?', option 'Input method', topics ['basics'], hidden true}
+				alternative
+					IBus {desc 'The usual one in GNOME.', default true}
+					Fcitx {option 'Fcitx 5', desc 'More options, and the usual one in KDE Plasma.'}
+		mandatory
+			Computer {question 'What does your computer have?', topics ['hardware']}
+				mandatory
+					Integer Ram {option 'Memory (GB)'}
+				mandatory
+					Integer Disk {option 'Disk (GB)'}
+				optional
+					Laptop {option 'It is a laptop'}
+				optional
+					Tpm {option 'TPM 2.0 chip', desc 'It keeps the keys of the disk. Most computers since 2016 have it.'}
+		mandatory
+			Graphics {question 'Which graphics card does it have?', option 'Graphics card', topics ['hardware', 'graphics']}
+				alternative
+					Intel 
+					Amd {option 'AMD'}
+					Nvidia {option 'NVIDIA', question 'Which NVIDIA driver do you want?'}
+						alternative
+							NvidiaDriver {option 'The one from NVIDIA', desc 'Faster, but not free software.', size 2, default true}
+							Nouveau {option 'Nouveau', desc 'Free software, and slower in games.'}
+					NoGraphics {option 'None', desc 'Usual in servers and virtual machines.'}
+		mandatory
+			Edition {question 'What will this computer be?', topics ['basics']}
+				alternative
+					Desktop {option 'A personal computer', desc 'With windows, a browser and applications.', default true}
+						mandatory
+							Environment {question 'Which desktop do you prefer?', option 'Desktop environment', topics ['appearance']}
+								alternative
+									Gnome {option 'GNOME', desc 'The one of Ubuntu. Simple and modern.', size 5, memory 4, default true}
+									Kde {option 'KDE Plasma', desc 'Similar to Windows, and easy to customise.', size 6, memory 3}
+									Xfce {desc 'Light, for old computers.', size 3, memory 1}
+						mandatory
+							Appearance {question 'How should it look?', topics ['appearance']}
+								optional
+									DarkMode {option 'Dark mode'}
+								optional
+									Real Scale {option 'Size of the text and the windows', desc '1 is normal, and 2 is twice as big.'}
+								optional
+									AutomaticLogin {option 'Start without asking for the password', desc 'Anyone who turns on the computer can use your account.', expert true}
+					Server {option 'A server', desc 'Without a desktop. You control it with commands.', size 2, memory 1}
+						mandatory
+							Services {question 'What will the server offer?', topics ['services']}
+								optional
+									Nginx {option 'Web server (Nginx)', size 1, memory 1}
+								optional
+									Postgres {option 'Database (PostgreSQL)', size 1, memory 2}
+								optional
+									Samba {option 'Shared folders (Samba)', size 1, memory 1}
+								optional
+									Nextcloud {option 'Your own cloud (Nextcloud)', desc 'It needs the web server and the database.', size 2, memory 2}
+		mandatory
+			Programs {question 'What do you want to do with it?'}
+				optional
+					Office {option 'Documents and spreadsheets', size 2}
+				optional
+					Development {option 'Program', topics ['development'], question 'Which languages do you program in?'}
+						or
+							Python {size 1, default true}
+							JavaScript {size 1}
+							Java {size 1}
+							Rust {size 2}
+							Cpp {option 'C and C++', size 1}
+						mandatory
+							DeveloperTools {question 'Which tools do you need?', option 'Developer tools'}
+								optional
+									VsCode {option 'Visual Studio Code', size 1, memory 1}
+								optional
+									Containers {option 'Containers', desc 'To run programs apart from the system.', question 'With which program?'}
+										alternative
+											Docker {size 3, memory 1}
+											Podman {size 2, memory 1, default true}
+								optional
+									Kubernetes {option 'Local Kubernetes', size 5, memory 4}
+								optional
+									VirtualBox {option 'Virtual machines (VirtualBox)', desc 'It installs its own drivers.', size 2, memory 4}
+				optional
+					Games {option 'Play', topics ['games'], question 'Where are your games?'}
+						or
+							Steam {size 2, memory 4, default true}
+							Lutris {option 'Epic, GOG and others (Lutris)', size 2, memory 4}
+				optional
+					Creation {option 'Create images and videos', question 'What do you create?'}
+						or
+							Photos {option 'Photos (GIMP)', size 1, memory 2}
+							Videos {option 'Videos (Kdenlive)', size 1, memory 4}
+							Animation {option '3D (Blender)', size 2, memory 8}
+				optional
+					ArtificialIntelligence {option 'Run AI models', question 'What do you need for AI?'}
+						optional
+							LocalModels {option 'Language models (Ollama)', size 20, memory 8}
+						optional
+							Cuda {option 'Use the NVIDIA card (CUDA)', size 8}
+				optional
+					ExternalSources {option 'Sources that are not from Ubuntu', hidden true}
+		mandatory
+			Systems {question 'What will be on the disk?', option 'Operating systems', topics ['disk']}
+				alternative
+					OnlyUbuntu {option 'Only Ubuntu', desc 'It erases the disk.', default true}
+					DualBoot {option 'Ubuntu and Windows', desc 'You choose one when the computer starts.', question 'How much space does Windows keep?'}
+						mandatory
+							Integer WindowsSpace {option 'For Windows (GB)'}
+		mandatory
+			FileSystem {question 'Which file system do you want?', option 'File system', topics ['disk']}
+				alternative
+					Ext4 {option 'ext4', desc 'Fast and proven.', default true}
+					Btrfs {desc 'It can go back to a previous state of the system.'}
+					Zfs {option 'ZFS', desc 'For servers with a lot of data.', memory 1, expert true}
+		mandatory
+			Partitions {question 'How do you want to divide the space of Ubuntu?', topics ['disk']}
+				alternative
+					Automatic {option 'Automatically', default true}
+					Custom {option 'I choose the sizes', question 'How big is each partition?'}
+						mandatory
+							Integer Root {option 'System (GB)', desc 'Ubuntu and the programs.'}
+						optional
+							Integer Home {option 'Your files (GB)', desc 'They stay if you install the system again.'}
+						optional
+							Integer Swap {option 'Swap (GB)', desc 'It helps when the memory is full.'}
+		mandatory
+			Protection {question 'How do you want to protect it?', topics ['security']}
+				optional
+					SecureBoot {option 'Secure Boot', desc 'The computer only starts signed systems.', default true}
+				optional
+					ModuleKey {option 'My own key for extra drivers', desc 'Secure Boot only accepts drivers that are signed.', expert true}
+				optional
+					Encryption {option 'Encrypt the disk', desc 'Without the key, nobody can read your files.', question 'How do you want to unlock the disk?'}
+						[1..2]
+							Passphrase {option 'With a passphrase', default true}
+							TpmUnlock {option 'Automatically, with the TPM chip', desc 'Only this computer can read the disk.'}
+							RecoveryKey {option 'With a recovery key', desc 'To print it and keep it in a safe place.'}
+				optional
+					Firewall {default true}
+				optional
+					Ssh {option 'Remote access (SSH)', desc 'To control it from another computer.', question 'How will you log in from other computers?'}
+						or
+							KeyLogin {option 'With a key', desc 'The safest way.', default true, question 'Whose public keys are they?'}
+								mandatory
+									String GitHubUser {option 'User of GitHub'}
+							PasswordLogin {option 'With the password'}
+						mandatory
+							Connection {question 'Which port will it use?', option 'SSH port'}
+								mandatory
+									Integer SshPort {option 'Port', desc 'The usual one is 22.'}
+				optional
+					Fail2ban {option 'Block who tries many passwords (Fail2ban)'}
+		optional
+			RemoteUnlock {question 'Who unlocks the disk when the server restarts?', option 'Unlock the server', topics ['security'], hidden true}
+				alternative
+					AtTheServer {option 'Someone next to the server'}
+					FromAway {option 'I do, from another computer', desc 'With Dropbear, a small SSH server.'}
+		mandatory
+			Network {question 'How does it connect to the Internet?', topics ['network']}
+				or
+					Cable {default true}
+					Wifi {option 'Wi-Fi', question 'What is your network?'}
+						mandatory
+							String NetworkName {option 'Name of the network'}
+		mandatory
+			Address {question 'Which address will it have on the network?', topics ['network']}
+				alternative
+					AutomaticAddress {option 'The one that the router gives', default true}
+					FixedAddress {option 'Always the same', desc 'Better for a server.', question 'What is its address?'}
+						mandatory
+							String IpAddress {option 'Address', desc 'For example, 192.168.1.10/24.'}
+						mandatory
+							String Gateway {option 'Address of the router'}
+		mandatory
+			Account {question 'Who will use it?', topics ['basics']}
+				mandatory
+					String UserName {option 'User name'}
+				mandatory
+					String ComputerName {option 'Name of the computer', desc 'The other computers will see it.'}
+				mandatory
+					String TimeZone {option 'Time zone', desc 'For example, Europe/Madrid.'}
+		mandatory
+			Updates {question 'How do you want to update it?', topics ['maintenance']}
+				alternative
+					SecurityUpdates {option 'Only security, automatically', default true}
+					AllUpdates {option 'Everything, automatically', question 'At what time can it restart?'}
+						mandatory
+							Integer RestartHour {option 'Hour (0 to 23)'}
+					ManualUpdates {option 'I do it myself'}
+		mandatory
+			Maintenance {question 'What else do you want to keep it healthy?', topics ['maintenance']}
+				optional
+					UbuntuPro {option 'Ubuntu Pro', desc 'More years of security updates.'}
+				optional
+					Livepatch {option 'Update the kernel without restarting'}
+				optional
+					Snapshots {option 'Go back to a previous state of the system'}
+				optional
+					Backup {option 'Copies of my files', question 'Where do you keep the copies?'}
+						alternative
+							ExternalDisk {option 'An external disk', default true}
+							OtherComputer {option 'Another computer'}
+							Cloud {option 'The cloud'}
+						mandatory
+							Schedule {question 'How often?', option 'Frequency of the copies'}
+								mandatory
+									Integer EveryDays {option 'Days between copies'}
+								mandatory
+									Integer KeepDays {option 'Days to keep each copy'}
+		optional
+			Power {question 'How do you want to save battery?', option 'Battery', topics ['hardware'], hidden true}
+				optional
+					PowerSaving {option 'Save power without the charger', default true}
+				optional
+					Hibernation {option 'Hibernate', desc 'It turns off and keeps your open programs. It needs as much swap as memory.'}
+constraints
+	InputMethod <=> (Chinese | Japanese)
+	Ram >= 2
+	Ram <= 2048
+	Disk >= 25
+	Disk <= 64000
+	Scale => (Scale >= 1)
+	Scale => (Scale <= 3)
+	WindowsSpace => (WindowsSpace >= 64)
+	Root => (Root >= 15)
+	Home => (Home >= 5)
+	Swap => (Swap >= 1)
+	SshPort => (SshPort >= 22)
+	SshPort => (SshPort <= 65535)
+	RemoteUnlock <=> (Server & Encryption)
+	RestartHour => (RestartHour >= 0)
+	RestartHour => (RestartHour <= 23)
+	EveryDays => (EveryDays >= 1)
+	EveryDays => (EveryDays <= 30)
+	KeepDays => (KeepDays >= 1)
+	KeepDays => (KeepDays <= 365)
+	Power <=> Laptop
+	TpmUnlock => Tpm
+	TpmUnlock => SecureBoot
+	Office => Desktop
+	Games => Desktop
+	Creation => Desktop
+	VsCode => Desktop
+	VirtualBox => Desktop
+	Cuda => NvidiaDriver
+	Kubernetes => Containers
+	Nextcloud => Nginx
+	Nextcloud => Postgres
+	Livepatch => UbuntuPro
+	PasswordLogin => Fail2ban
+	Fail2ban => Ssh
+	Hibernation => ! SecureBoot
+	Hibernation => ! Zfs
+	Zfs => ! DualBoot
+	Server => ! DualBoot
+	Server => ! Laptop
+	Desktop => ! NoGraphics
+	Snapshots => (Btrfs | Zfs)
+	(SecureBoot & VirtualBox) => ModuleKey
+	ExternalSources <=> ((VsCode | Docker) | (Lutris | LocalModels))
+	(((Root + Home) + Swap) + WindowsSpace) <= Disk
+	((sum(size) + 10) + WindowsSpace) <= Disk
+	Custom => ((sum(size) + 10) <= Root)
+	Games => (Disk >= 100)
+	(Games & Home) => (Home >= 60)
+	sum(memory) <= Ram
+	Hibernation => (Swap >= Ram)
+	Backup => (KeepDays >= EveryDays)
+	len(UserName) >= 1
+	len(UserName) <= 32
+	! (UserName == 'root')
+	len(ComputerName) >= 1
+	len(ComputerName) <= 63
+	Wifi => (len(NetworkName) <= 32)

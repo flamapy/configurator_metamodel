@@ -111,6 +111,9 @@ trip = ConfiguratorModel('Trip', questions=[
 UVLWriter('trip.uvl', ConfiguratorToFm(trip).transform()).transform()
 ```
 
+[`examples/ubuntu_installation.py`](examples/ubuntu_installation.py) is a complete one, with every kind of
+question, rules, arithmetic and five profiles.
+
 ## Changes from 2.x
 
 - `ConfiguratorModel` only describes the configurator. The answers and the solver are in `Configure`,
