@@ -6,7 +6,7 @@ This module centralises:
   directory pytest is launched from).
 * A ``requires_z3`` skip marker, so the Z3-dependent tests are skipped — not
   failed — when the optional ``flamapy-z3`` package is not installed.
-* Reusable fixtures: hand-built ``ConfiguratorModel`` instances and a
+* Reusable fixtures: a hand-built ``Session`` and a
   ``Configure`` operation wired to a mock solver backend.
 """
 from pathlib import Path
@@ -16,13 +16,14 @@ import pytest
 
 from flamapy.metamodels.fm_metamodel.models.feature_model import (
     Feature,
+    FeatureModel,
     FeatureType,
     Relation,
 )
-from flamapy.metamodels.configurator_metamodel.models.configurator_model import (
-    ConfiguratorModel,
-    Option,
-    Question,
+from flamapy.metamodels.configurator_metamodel.operations.session import (
+    Session,
+    SessionOption,
+    SessionQuestion,
 )
 from flamapy.metamodels.configurator_metamodel.operations.configure import Configure
 
@@ -58,28 +59,28 @@ requires_z3 = pytest.mark.skipif(
 # ---------------------------------------------------------------------------
 
 @pytest.fixture
-def simple_model() -> ConfiguratorModel:
-    """A minimal model: one question (Root) with a boolean and an integer option.
+def simple_session() -> Session:
+    """A minimal session: one question (Root) with a boolean and an integer option.
 
-    Used for the metamodel ``set_state`` tests and the simpler ``Configure``
+    Used for the ``set_state`` tests and the simpler ``Configure``
     unit tests that only need a single question with two undecided options.
     """
-    model = ConfiguratorModel()
     f_root = Feature("Root", feature_type=FeatureType.BOOLEAN)
     f_child1 = Feature("Child1", parent=f_root, feature_type=FeatureType.BOOLEAN)
     f_typed = Feature("TypedFeat", parent=f_root, feature_type=FeatureType.INTEGER)
     f_root.add_relation(Relation(f_root, [f_child1], 0, 1))
     f_root.add_relation(Relation(f_root, [f_typed], 0, 1))
-    question = Question(f_root)
-    question.add_option(Option(f_child1))
-    question.add_option(Option(f_typed))
-    model.add_question(question)
-    return model
+    session = Session(FeatureModel(f_root), MagicMock())
+    question = SessionQuestion(f_root)
+    question.add_option(SessionOption(f_child1))
+    question.add_option(SessionOption(f_typed))
+    session.add_question(question)
+    return session
 
 
 @pytest.fixture
-def mock_configure(simple_model: ConfiguratorModel) -> Configure:
-    """A ``Configure`` operation bound to ``simple_model`` and a mock backend.
+def mock_configure(simple_session: Session) -> Configure:
+    """A ``Configure`` operation bound to ``simple_session`` and a mock backend.
 
     The mock backend reports no implied features and never signals a
     contradiction, isolating the operation logic from any real solver.
@@ -88,9 +89,9 @@ def mock_configure(simple_model: ConfiguratorModel) -> Configure:
     backend.propagate.return_value = {}
     backend.is_consistent.return_value = True
     backend.bounds.return_value = (None, None)
-    simple_model.solver_backend = backend
-    simple_model.current_question_index = 0
+    simple_session.solver_backend = backend
+    simple_session.current_question_index = 0
 
     operation = Configure()
-    operation.execute(simple_model)
+    operation._use(simple_session)
     return operation

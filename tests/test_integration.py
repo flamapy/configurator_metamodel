@@ -18,10 +18,8 @@ from flamapy.metamodels.configurator_metamodel.operations.configure import Confi
 from flamapy.metamodels.configurator_metamodel.transformation.fm_to_configurator import (
     FmToConfigurator,
 )
-from flamapy.metamodels.configurator_metamodel.transformation.fm_to_configurator_pre_order import (
-    FmToConfiguratorPreOrder,
-)
 
+from tests._helpers import ChildrenFirst
 from tests.conftest import PIZZAS_TYPED_UVL, PIZZAS_UVL, requires_z3
 
 
@@ -50,16 +48,9 @@ def _run_session(operation: Configure, max_steps: int = 100) -> Configure:
 # Full configuration runs
 # ---------------------------------------------------------------------------
 
-def test_full_run_pysat_inorder() -> None:
+def test_full_run_pysat() -> None:
     fm = UVLReader(PIZZAS_UVL).transform()
-    model = FmToConfigurator(fm, solver="pysat").transform()
-    operation = _run_session(Configure().execute(model))
-    assert operation.is_finished()
-
-
-def test_full_run_pysat_preorder() -> None:
-    fm = UVLReader(PIZZAS_UVL).transform()
-    model = FmToConfiguratorPreOrder(fm, solver="pysat").transform()
+    model = FmToConfigurator(fm).transform()
     operation = _run_session(Configure().execute(model))
     assert operation.is_finished()
 
@@ -68,8 +59,8 @@ def test_full_run_pysat_preorder() -> None:
 @pytest.mark.parametrize("path", [PIZZAS_UVL, PIZZAS_TYPED_UVL])
 def test_full_run_z3(path: str) -> None:
     fm = UVLReader(path).transform()
-    model = FmToConfigurator(fm, solver="z3").transform()
-    operation = _run_session(Configure().execute(model))
+    model = FmToConfigurator(fm).transform()
+    operation = _run_session(Configure(solver="z3").execute(model))
     assert operation.is_finished()
 
 
@@ -79,7 +70,7 @@ def test_full_run_z3(path: str) -> None:
 
 def test_result_reports_core_features_selected() -> None:
     fm = UVLReader(PIZZAS_UVL).transform()
-    model = FmToConfigurator(fm, solver="pysat").transform()
+    model = FmToConfigurator(fm).transform()
     operation = _run_session(Configure().execute(model))
 
     result = operation.get_result()
@@ -98,7 +89,7 @@ def test_result_reports_core_features_selected() -> None:
 def test_contradiction_is_rejected_and_rolled_back() -> None:
     """CheesyCrust => Big: after picking Normal, CheesyCrust must be refused."""
     fm = UVLReader(PIZZAS_UVL).transform()
-    model = FmToConfigurator(fm, solver="pysat").transform()
+    model = FmToConfigurator(fm).transform()
     operation = Configure().execute(model)
     operation.start()
 
@@ -109,8 +100,8 @@ def test_contradiction_is_rejected_and_rolled_back() -> None:
     assert operation.answer_question({"CheesyCrust": True}) is False
     # The rejected answer leaves the model in its previous, consistent state:
     # the user's choice (Normal) survives and CheesyCrust is not selected.
-    assert model.options_by_name["Normal"].status.name == "SELECTED"
-    assert model.options_by_name["CheesyCrust"].status.name != "SELECTED"
+    assert operation.session.options_by_name["Normal"].status.name == "SELECTED"
+    assert operation.session.options_by_name["CheesyCrust"].status.name != "SELECTED"
 
 
 # ---------------------------------------------------------------------------
@@ -119,19 +110,19 @@ def test_contradiction_is_rejected_and_rolled_back() -> None:
 
 def test_previous_question_returns_to_earlier_step() -> None:
     fm = UVLReader(PIZZAS_UVL).transform()
-    model = FmToConfigurator(fm, solver="pysat").transform()
+    model = FmToConfigurator(fm).transform()
     operation = Configure().execute(model)
     operation.start()
 
-    first_index = model.current_question_index
+    first_index = operation.session.current_question_index
     status = operation.get_current_status()
     first_option = status["possibleOptions"][0]["name"]
     operation.answer_question({first_option: True})
     operation.next_question()
-    assert model.current_question_index > first_index
+    assert operation.session.current_question_index > first_index
 
     assert operation.previous_question() is True
-    assert model.current_question_index == first_index
+    assert operation.session.current_question_index == first_index
 
 
 _OR_GROUP_UVL = """features
@@ -146,17 +137,17 @@ _OR_GROUP_UVL = """features
 
 
 def test_rejecting_every_child_of_an_or_group_is_rolled_back(tmp_path: Any) -> None:
-    """Answering the "Identities" question selects Identities, which needs one of its or-group
+    """Answering "Identities" before its parent selects it, which needs one of its or-group
     children, so rejecting both must be refused (flamapy/configurator_metamodel#7)."""
     path = tmp_path / "or_group.uvl"
     path.write_text(_OR_GROUP_UVL)
-    model = FmToConfigurator(UVLReader(str(path)).transform(), solver="pysat").transform()
-    operation = Configure().execute(model)
+    model = FmToConfigurator(UVLReader(str(path)).transform()).transform()
+    operation = Configure(ChildrenFirst()).execute(model)
     operation.start()
     assert operation.get_current_question().name == "Identities"
 
     assert operation.answer_question({"Orcid": False, "Github": False}) is False
     assert all(option.status.name == "UNDECIDED"
-               for question in model.questions for option in question.options)
+               for question in operation.session.questions for option in question.options)
 
     assert operation.answer_question({"Orcid": True, "Github": False}) is True

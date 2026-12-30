@@ -4,32 +4,53 @@ They follow the usability criteria for configurators of Lubos et al. (VARIABILIT
 relevant questions, no invalid results, answers that can be changed, and explanations.
 """
 import random
+import re
 from itertools import product
 from typing import Any, Optional
 
 import pytest
 
-from flamapy.metamodels.configurator_metamodel.operations import Configure
-from flamapy.metamodels.configurator_metamodel.transformation import (
-    FmToConfigurator,
-    FmToConfiguratorPreOrder,
-    needs_z3,
-)
+from flamapy.core.exceptions import FlamaException
+from flamapy.metamodels.configurator_metamodel.operations import Configure, OrderPolicy, Session
+from flamapy.metamodels.configurator_metamodel.solver import needs_z3
+from flamapy.metamodels.configurator_metamodel.transformation import FmToConfigurator
 from flamapy.metamodels.fm_metamodel.transformations import UVLReader
 
+from tests._helpers import ChildrenFirst
 from tests.conftest import HAS_Z3, PIZZAS_TYPED_UVL, PIZZAS_UVL, requires_z3
 
 SOLVERS = ["pysat", pytest.param("z3", marks=requires_z3)]
 
 
+class First(OrderPolicy):
+    """Asks first about these features, and then follows the model."""
+
+    def __init__(self, *names: str) -> None:
+        self.names = names
+
+    def arrange(self, session: Session) -> list[int]:
+        names = [question.name for question in session.questions]
+        return sorted(range(len(names)), key=lambda index: (
+            self.names.index(names[index]) if names[index] in self.names else len(self.names)))
+
+
+class Shuffled(OrderPolicy):
+    def __init__(self, seed: int) -> None:
+        self.seed = seed
+
+    def arrange(self, session: Session) -> list[int]:
+        return random.Random(self.seed).sample(
+            range(len(session.questions)), len(session.questions))
+
+
 @pytest.fixture
 def session(tmp_path: Any) -> Any:
-    def create(uvl: str, solver: str = "pysat", transformation: Any = FmToConfiguratorPreOrder
-               ) -> Configure:
+    def create(uvl: str, solver: str = "pysat",
+               order: Optional[OrderPolicy] = None, profile: Optional[str] = None) -> Configure:
         path = tmp_path / "model.uvl"
         path.write_text(uvl)
-        operation = Configure().execute(
-            transformation(UVLReader(str(path)).transform(), solver=solver).transform())
+        operation = Configure(order, profile, solver).execute(
+            FmToConfigurator(UVLReader(str(path)).transform()).transform())
         operation.start()
         return operation
     return create
@@ -98,12 +119,333 @@ def test_children_are_asked_only_after_selecting_their_parent(session: Any, solv
     assert operation.is_finished()  # and nothing about the children of B1
 
 
-def test_in_order_questions_can_be_skipped(session: Any) -> None:
-    operation = session(NESTED, transformation=FmToConfigurator)
+def test_questions_before_their_parent_can_be_skipped(session: Any) -> None:
+    operation = session(NESTED.replace("alternative", "optional"), order=ChildrenFirst())
+    assert _question(operation) == "B1"
     while not operation.is_finished():
         assert operation.answer_question({})
         operation.next_question()
     assert not any(operation.get_result().values())
+
+
+# --- Order of the questions --------------------------------------------------------------
+
+KERNEL = """features
+    Kernel
+        mandatory
+            Arch
+                alternative
+                    X86
+                    ARM
+        optional
+            Security
+                optional
+                    LSM
+                        alternative
+                            SELinux
+                            AppArmor
+                    Lockdown
+constraints
+    SELinux => X86
+"""
+
+
+def test_a_policy_decides_the_order_and_not_the_result(session: Any) -> None:
+    wanted = {"X86", "Security", "LSM", "SELinux"}
+    asked, results = [], []
+    for order in (None, First("LSM", "Security")):
+        operation = session(KERNEL, order=order)
+        asked.append([])
+        while not operation.is_finished():
+            asked[-1].append(_question(operation))
+            names = _names(operation.get_current_status()["possibleOptions"])
+            assert operation.answer_question({name: True for name in names if name in wanted})
+            operation.next_question()
+        results.append(operation.get_result())
+    # SELinux settles Security and X86, so there is nothing to ask about Kernel and Arch.
+    assert asked == [["Kernel", "Arch", "Security", "LSM"], ["LSM", "Security"]]
+    assert results[0] == results[1]
+
+
+def test_answering_before_the_parent_selects_it(session: Any) -> None:
+    operation = session(KERNEL, order=First("LSM"))
+    assert operation.answer_question({"AppArmor": True})
+    result = operation.get_result()
+    assert result["LSM"] is result["Security"] is True
+    # It was given first, so it stays when the user leaves its parent out later.
+    operation.go_to(0)
+    assert operation.answer_question({})
+    assert operation.get_result()["AppArmor"] is True
+
+
+def test_a_group_before_its_parent_can_be_skipped(session: Any) -> None:
+    """It comes back only if the parent is selected later."""
+    order = First("LSM", "Security")
+    operation = session(KERNEL, order=order)
+    asked = []
+    while not operation.is_finished() and len(asked) < 10:
+        asked.append(_question(operation))
+        assert operation.answer_question({"X86": True} if asked[-1] == "Arch" else {})
+        operation.next_question()
+    assert asked == ["LSM", "Security", "Kernel", "Arch"]
+
+    operation = session(KERNEL, order=order)
+    operation.answer_question({})
+    operation.next_question()
+    operation.answer_question({"LSM": True})
+    assert operation.get_pending_questions()[0] == operation.session.question_of(
+        "SELinux")
+    assert not operation.finish()
+
+
+def test_the_answer_given_first_stays(session: Any) -> None:
+    """Whatever the place of its question is."""
+    operation = session(KERNEL, order=First("LSM"))
+    operation.answer_question({"AppArmor": True})
+    operation.answer_question({"ARM": True})
+    operation.answer_question({"SELinux": True})  # a change of the first answer
+    assert operation.feedback.removed == {"ARM": True}
+    assert operation.get_result()["X86"] is True
+
+    operation = session(KERNEL)
+    operation.answer_question({"Security": True, "LSM": True, "SELinux": True})
+    assert not operation.answer_question({"ARM": True})
+    assert operation.feedback.conflict == {"SELinux": True, "ARM": True}
+    assert operation.get_result()["SELinux"] is True
+
+
+# --- Profiles ----------------------------------------------------------------------------
+
+PROFILES = """features
+    Kernel {profiles {
+            security {first ['security'], last ['embedded'], skip ['debug'],
+                      values {Lockdown true, Trace false}},
+            embedded {first ['Size', 'embedded']},
+            strict {values {SELinux true, ARM true}}}}
+        mandatory
+            Arch
+                alternative
+                    X86
+                    ARM
+            Size {topics ['embedded']}
+                alternative
+                    Small
+                    Large
+        optional
+            Security {topics ['security']}
+                optional
+                    LSM
+                        alternative
+                            SELinux
+                            AppArmor
+                    Lockdown
+            Debug {topics ['debug']}
+                or
+                    Trace
+                    Log
+            Net
+                or
+                    Wifi
+                    Wired
+constraints
+    SELinux => X86
+    Lockdown => !Trace
+"""
+
+
+def _run(operation: Configure, wanted: set[str]) -> list[str]:
+    """Choose what is wanted in each question, and return the questions."""
+    asked: list[str] = []
+    while not operation.is_finished():
+        assert len(asked) < 20, asked
+        asked.append(operation.get_current_question().name)
+        names = _names(operation.get_current_status()["possibleOptions"])
+        assert operation.answer_question({name: True for name in names if name in wanted})
+        operation.next_question()
+    return asked
+
+
+def test_profiles_ask_in_their_order_and_reach_the_same_configuration(session: Any) -> None:
+    wanted = {"X86", "Large", "Security", "LSM", "AppArmor", "Lockdown", "Net", "Wifi"}
+    asked, results = {}, []
+    for profile in (None, "security", "embedded"):
+        operation = session(PROFILES, profile=profile)
+        asked[profile] = _run(operation, wanted)
+        operation.complete()
+        results.append(operation.get_result())
+    assert asked == {
+        None: ["Kernel", "Arch", "Size", "Security", "LSM", "Net"],
+        "security": ["Security", "LSM", "Kernel", "Arch", "Net", "Size"],
+        "embedded": ["Size", "Kernel", "Arch", "Security", "LSM", "Net"],
+    }
+    assert results[0] == results[1] == results[2]
+
+
+def test_a_profile_does_not_ask_what_it_skips(session: Any) -> None:
+    operation = session(PROFILES, profile="security")
+    operation.go_to(0)
+    status = operation.get_current_status()
+    assert set(_names(status["possibleOptions"] + status["lockedOptions"])) == {"Security", "Net"}
+    assert operation.get_result()["Trace"] is False
+
+
+def test_the_values_of_a_profile_can_be_changed(session: Any) -> None:
+    operation = session(PROFILES, profile="security")
+    assert operation.get_result()["Lockdown"] is True
+    assert not operation.session.history  # there is nothing to undo
+    status = operation.get_current_status()
+    assert (status["currentQuestion"], status["isAnswered"]) == ("Security", True)
+    assert [option["value"] for option in status["possibleOptions"]] == [None, True]
+    assert operation.answer_question({"LSM": True})
+    assert operation.get_result()["Lockdown"] is None
+    assert operation.get_result()["Trace"] is False  # it is not asked, so it stays
+    assert operation.undo_answer()
+    assert operation.get_result()["Lockdown"] is True
+
+
+def test_what_a_profile_decides_without_asking_stays(session: Any) -> None:
+    operation = session(PROFILES, profile="security")
+    assert operation.answer_question({})  # Security, without Lockdown: Trace is possible again
+    assert operation.get_result()["Lockdown"] is None
+    assert operation.get_result()["Trace"] is False
+    assert operation.load({"Net": True, "Wired": True, "Debug": True, "Trace": True}) == {
+        "Trace": True}
+    result = operation.get_result()
+    assert (result["Wired"], result["Debug"], result["Trace"]) == (True, True, False)
+
+
+def test_the_closest_list_wins(session: Any) -> None:
+    """Debug is skipped, but not Trace, which goes first."""
+    uvl = PROFILES.replace("first ['security']", "first ['Trace']").replace(", Trace false", "")
+    operation = session(uvl.replace("Lockdown => !Trace", "Trace => Debug"), profile="security")
+    operation.answer_question({})
+    asked = _run(operation, {"X86", "Large", "Trace"})
+    assert "Security" in asked
+    model = operation.session
+    assert model.questions[operation._sequence[0]].name == "Debug"
+
+
+@pytest.mark.parametrize("solver", SOLVERS)
+def test_a_skipped_choice_is_left_to_complete(session: Any, solver: str) -> None:
+    uvl = PROFILES.replace("skip ['debug']", "skip ['debug', 'Arch']")
+    operation = session(uvl, solver, profile="security")
+    assert "Arch" not in _run(operation, {"Large"})
+    assert not operation.get_summary()["isValidAsIs"]
+    assert operation.complete()
+    result = operation.get_result()
+    assert result["X86"] is not result["ARM"]
+    assert operation.get_summary()["isValidAsIs"]
+
+
+def test_a_value_does_not_count_as_asking_the_user(session: Any) -> None:
+    """The profile gives a value in the question about LSM, and LSM still goes first."""
+    uvl = PROFILES.replace("first ['security']", "first ['LSM']")
+    operation = session(uvl, profile="security")
+    assert _question(operation) == "LSM"
+    operation.answer_question({"AppArmor": True})
+    # The first answer to a question with values is newer than the ones before it.
+    assert operation.answer_question({"Lockdown": True})
+    assert operation.get_result()["AppArmor"] is True
+
+
+def test_the_values_that_do_not_fit_are_reported(session: Any) -> None:
+    operation = session(PROFILES, profile="strict")
+    assert operation.get_result()["ARM"] is True
+    fresh = Configure(profile="strict").execute(FmToConfigurator(
+        operation.session.feature_model).transform())
+    assert fresh.start() == {"SELinux": True}
+
+
+def test_an_unknown_profile_is_an_error(session: Any) -> None:
+    with pytest.raises(FlamaException, match="no profile 'secure'.*security, embedded, strict"):
+        session(PROFILES, profile="secure")
+
+
+# --- Hidden features ---------------------------------------------------------------------
+
+TRIP = """features
+    Trip
+        mandatory
+            Kind
+                alternative
+                    Beach
+                    City
+                    Mountain
+        optional
+            Tour {hidden, question 'Which tour?'}
+                alternative
+                    Bus
+                    Walk
+            Insurance
+constraints
+    Tour <=> (Beach | City)
+"""
+
+
+@pytest.mark.parametrize("solver", SOLVERS)
+def test_a_hidden_feature_follows_from_the_constraints(session: Any, solver: str) -> None:
+    operation = session(TRIP, solver)
+    status = operation.get_current_status()
+    assert _names(status["possibleOptions"] + status["lockedOptions"]) == ["Insurance"]
+    operation.answer_question({"Insurance": True})
+    operation.next_question()
+    operation.answer_question({"City": True})
+    assert operation.feedback.effects == []
+    operation.next_question()
+    assert operation.get_current_status()["title"] == "Which tour?"
+    operation.answer_question({"Walk": True})
+    assert operation.is_finished()
+    assert [step["selected"] for step in operation.get_progress()] == [
+        ["Insurance"], ["City"], ["Walk"]]
+
+    operation.go_to(1)
+    assert operation.answer_question({"Mountain": True})  # nothing about the tour now
+    assert operation.feedback.removed == {"Walk": True}
+    assert operation.is_finished()
+    assert operation.get_result()["Tour"] is False
+
+
+def test_hidden_features_are_not_decisions_after_loading(session: Any) -> None:
+    first = session(TRIP)
+    first.answer_question({"City": True})
+    first.complete()
+    result = first.get_result()
+    assert result["Tour"] is True
+
+    second = session(TRIP)
+    assert second.load(result) == {}
+    assert second.get_result() == result
+    second.go_to(second.session.question_of("City"))
+    assert second.answer_question({"Mountain": True})
+    assert second.load({"Mountain": True, "Tour": True}) == {"Tour": True}
+
+
+def test_a_group_with_hidden_options_can_be_answered(session: Any) -> None:
+    uvl = ("features\n    R\n        alternative\n            A\n            B {hidden}\n"
+           "        optional\n            C\nconstraints\n    C => B\n")
+    operation = session(uvl)
+    while not operation.is_finished():
+        assert "B" not in _names(operation.get_current_status()["possibleOptions"])
+        names = _names(operation.get_current_status()["possibleOptions"])
+        assert operation.answer_question({name: True for name in names if name == "C"} or
+                                         {names[0]: True})
+        operation.next_question()
+    assert operation.get_summary()["isComplete"]
+
+
+@requires_z3
+def test_a_hidden_number_is_calculated(session: Any) -> None:
+    operation = session("features\n    R\n        mandatory\n            Integer Users\n"
+                        "            Integer Licenses {hidden}\nconstraints\n"
+                        "    Users > 0\n    Licenses == Users * 2\n", "z3")
+    assert _names(operation.get_current_status()["possibleOptions"]) == ["Users"]
+    assert operation.answer_question({"Users": 3})
+    assert operation.is_finished()
+    assert not operation.get_summary()["isValidAsIs"]  # it has no value yet
+    assert operation.complete()
+    assert operation.get_result() == {"Users": 3, "Licenses": 6}
+    assert operation.get_summary()["isValidAsIs"]
+    assert not operation.complete()
 
 
 # --- Groups ------------------------------------------------------------------------------
@@ -258,6 +600,17 @@ def test_unselecting_a_feature_takes_back_the_answers_about_its_children(session
     assert operation.answer_question({"A": True})
     assert operation.feedback.removed == {"B1": True, "B11": True}
     assert [name for name, value in operation.get_result().items() if value] == ["A"]
+
+
+def test_confirming_an_answer_keeps_the_ones_about_its_children(session: Any) -> None:
+    operation = session(NESTED)
+    operation.answer_question({"B": True})
+    operation.next_question()
+    operation.answer_question({"B1": True})
+    operation.go_to(0)
+    assert operation.answer_question({"A": True, "B": True})
+    assert operation.feedback.removed == {}
+    assert operation.get_result()["B1"] is True
 
 
 def test_going_back_does_not_lose_answers(session: Any) -> None:
@@ -422,7 +775,7 @@ def _random_model(rng: random.Random) -> tuple[str, list[str]]:
 
 def _products(operation: Configure, names: list[str]) -> list[dict[str, bool]]:
     """Every product, by asking about each complete assignment."""
-    backend = operation.configurator_model.solver_backend
+    backend = operation.session.solver_backend
     assignments = (dict(zip(names, values)) for values in product([True, False],
                                                                   repeat=len(names)))
     return [assignment for assignment in assignments if backend.is_consistent(assignment)]
@@ -439,19 +792,53 @@ def _check_state(operation: Configure, products: list[dict[str, bool]]) -> None:
         assert value == (possible.pop() if len(possible) == 1 else None), name
 
 
-@pytest.mark.parametrize("transformation", [FmToConfiguratorPreOrder, FmToConfigurator])
+def _add_profile(uvl: str, names: list[str], rng: random.Random) -> str:
+    def some() -> str:
+        return ", ".join(f"'{name}'" for name in names if rng.random() < 0.25)
+    values = ", ".join(f"{name} {rng.choice(['true', 'false'])}" for name in names[1:]
+                       if rng.random() < 0.25)
+    return re.sub(r"(?m)^( +F0)$", lambda line: (
+        f"{line[1]} {{profiles {{p {{first [{some()}], last [{some()}], skip [{some()}]"
+        f"{f', values {{{values}}}' if values else ''}}}}}}}"), uvl, count=1)
+
+
+@pytest.mark.parametrize("seed", range(150))
+def test_random_sessions_with_a_profile_end_in_a_product(session: Any, seed: int) -> None:
+    """A profile changes the way, and never what is valid."""
+    rng = random.Random(seed)
+    uvl, names = _random_model(rng)
+    solver = "z3" if HAS_Z3 and seed % 4 == 0 else "pysat"
+    products = _products(session(uvl, solver), names)
+    if not products:
+        pytest.skip("a model without products")
+    operation = session(_add_profile(uvl, names, rng), solver, profile="p")
+    _check_random_session(operation, products, names, rng)
+
+
+@pytest.mark.parametrize("order, has_hidden", [
+    ("model", False), ("children first", False), ("shuffled", False), ("model", True),
+    ("shuffled", True)])
 @pytest.mark.parametrize("seed", range(60))
-def test_random_sessions_end_in_a_product(session: Any, seed: int, transformation: Any) -> None:
+def test_random_sessions_end_in_a_product(
+        session: Any, seed: int, order: str, has_hidden: bool) -> None:
     """Whatever the user does, the state agrees with the products of the model and the session
     can be finished (see configurator_metamodel#7)."""
     rng = random.Random(seed)
     uvl, names = _random_model(rng)
+    if has_hidden:
+        uvl = re.sub(r"(?m)^( +F[1-9]\d*)$",
+                     lambda line: line[1] + rng.choice(["", "", " {hidden}"]), uvl)
     solver = "z3" if HAS_Z3 and seed % 4 == 0 else "pysat"
-    operation = session(uvl, solver, transformation)
+    operation = session(uvl, solver, {
+        "children first": ChildrenFirst(), "shuffled": Shuffled(seed)}.get(order))
     products = _products(operation, names)
     if not products:
         pytest.skip("a model without products")
+    _check_random_session(operation, products, names, rng)
 
+
+def _check_random_session(operation: Configure, products: list[dict[str, bool]],
+                          names: list[str], rng: random.Random) -> None:
     for _ in range(25):
         if operation.is_finished():
             index = rng.choice([step["index"] for step in operation.get_progress()] or [-1])

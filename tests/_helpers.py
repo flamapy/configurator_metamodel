@@ -7,11 +7,23 @@ or-group, alternative-group) without depending on a full UVL file.
 They are deliberately tiny and side-effect free: every call returns fresh
 objects, so tests never share mutable state.
 """
+from flamapy.metamodels.configurator_metamodel.operations import OrderPolicy, Session
 from flamapy.metamodels.fm_metamodel.models.feature_model import (
     Feature,
     FeatureType,
     Relation,
 )
+
+
+class ChildrenFirst(OrderPolicy):
+    """Asks about each feature after its children: a session has to work in any order."""
+
+    def arrange(self, session: Session) -> list[int]:
+        def visit(feature: Feature) -> list[int]:
+            return [*(index for child in feature.get_children() for index in visit(child)),
+                    *(index for index, question in enumerate(session.questions)
+                      if question.feature is feature)]
+        return visit(session.feature_model.root)
 
 
 def feature(name: str, feature_type: FeatureType = FeatureType.BOOLEAN) -> Feature:
